@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.6.0";
+const VERSION = "4.6.1";
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -119,6 +119,14 @@ function upgrade46(ds) {
   return ds;
 }
 upgrade46(DEFAULT_DAYS);
+// v4.6.1: swap the max-rep sets so both grips are trained on both upper days. Logs follow the exercise, not the day.
+function swapGrips461(ds) {
+  const at = (id, ex) => { const d = ds.find(x => x.id === id), i = d ? d.ex.findIndex(e => e.id === ex) : -1; return i < 0 ? null : [d.ex, i]; };
+  const a = at("UA", "bo_pu"), b = at("UB", "bo_chin"); if (!a || !b) return ds;
+  [a[0][a[1]], b[0][b[1]]] = [b[0][b[1]], a[0][a[1]]];
+  return ds;
+}
+swapGrips461(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -149,7 +157,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 13,
+    v: 14,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -181,6 +189,7 @@ if (S.v === 9) { const sp = S.program.days.find(d => d.id === "SP"), def = DEFAU
 if (S.v === 10) { ["LA", "LB"].forEach(id => { const i = S.program.days.findIndex(d => d.id === id), def = DEFAULT_DAYS.find(d => d.id === id); if (i >= 0 && def) S.program.days[i] = clone(def); delete S.drafts[id]; }); S.v = 11; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 11) { ["UA", "LA", "UB", "LB"].forEach(id => { const i = S.program.days.findIndex(d => d.id === id), def = DEFAULT_DAYS.find(d => d.id === id); if (i >= 0 && def) S.program.days[i] = clone(def); delete S.drafts[id]; }); S.program.warmup = clone(DEFAULT_WARMUP); S.program.upperWarm = clone(DEFAULT_UPPER_WARM); S.v = 12; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 12) { upgrade46(S.program.days); S.v = 13; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 13) { swapGrips461(S.program.days); S.v = 14; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
