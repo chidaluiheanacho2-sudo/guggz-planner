@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.7.2";
+const VERSION = "4.7.3"; // keep in step with CACHE in sw.js and ?v= in index.html
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -1656,6 +1656,17 @@ render();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => { });
 try { navigator.storage?.persist?.(); } catch { }
 if (S.sched.feeds.length) refreshFeeds(true);
+/* load a new version by itself when the app is opened or comes back to the front. Typed sets are already saved as drafts; never interrupts a rest timer or a form. */
+async function checkUpdate() {
+  if (document.visibilityState !== "visible" || !navigator.onLine || !/^https?:$/.test(location.protocol)) return;
+  try {
+    const v = ((await (await fetch("sw.js", { cache: "no-store" })).text()).match(/bbl-v([\d.]+)/) || [])[1]; if (!v || v === VERSION) return;
+    if (timer || ui.editEx || ui.editDay || ui.editWarm || ui.snap || ui.confirm || document.getElementById("finish") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
+    if (sessionStorage.getItem("upd") === v) return; sessionStorage.setItem("upd", v); location.reload();
+  } catch { }
+}
+checkUpdate();
+document.addEventListener("visibilitychange", checkUpdate);
 /* one-time import of the bundled BCU timetable (Mon/Tue, 2026–27) */
 const TT_BUNDLE = "bcu-2026-27-v1";
 if (S.sched.ttBundled !== TT_BUNDLE) fetch("bcu-timetable.ics", { cache: "no-store" }).then(r => r.ok ? r.text() : Promise.reject()).then(t => {
