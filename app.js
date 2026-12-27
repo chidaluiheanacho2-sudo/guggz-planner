@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.7.1";
+const VERSION = "4.7.2";
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -165,6 +165,16 @@ function addArms471(ds) {
   return ds;
 }
 addArms471(DEFAULT_DAYS);
+// v4.7.2: T-bar row on Upper A, supersetted with the incline press. Safe to run twice.
+const ROW472 = { id: "tbar", name: "T-bar row", works: "Mid traps, rhomboids, rear delts, lats, biceps", eff: "fail", unit: "load", sets: 2, lo: 8, hi: 12, inc: 2.5, rest: "2 min", cue: "Use the T-bar with a chest pad if your gym has one: it spares your lower back. No pad? Hinge at your hips, back flat, and end the set when your back starts to round or you have to swing. Let your shoulder blades stretch forward at the bottom, then drive your elbows back at about 45° and squeeze at the top. Log the plates you add, not the bar." };
+function addRow472(ds) {
+  const d = ds.find(x => x.id === "UA"); if (!d || d.ex.some(e => e.id === "tbar")) return ds;
+  const row = clone(ROW472), press = d.ex.find(e => e.id === "incdb"); let i;
+  if (press) { if (!press.ss) press.ss = ["B", "D", "F", "G"].find(l => !d.ex.some(e => e.ss === l)); row.ss = press.ss; i = d.ex.indexOf(press) + 1; }
+  else { i = d.ex.findIndex(e => e.id === "incurl" || e.unit === "cardio"); if (i < 0) i = d.ex.length; }
+  d.ex.splice(i, 0, row); return ds;
+}
+addRow472(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -195,7 +205,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 16,
+    v: 17,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -230,6 +240,7 @@ if (S.v === 12) { upgrade46(S.program.days); S.v = 13; try { localStorage.setIte
 if (S.v === 13) { swapGrips461(S.program.days); S.v = 14; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 14) { foldSet3(S.program.days); S.v = 15; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 15) { addArms471(S.program.days); S.v = 16; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 16) { addRow472(S.program.days); S.v = 17; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
@@ -429,7 +440,7 @@ const MUSCLE_MAP = {
   wsrdl: { Hamstrings: 1, Glutes: 1 }, wslht: { Glutes: 1 }, slcalf: { Calves: 1 },
   wirow: { Back: 1, Biceps: 0.5 }, pike: { Shoulders: 1, Triceps: 0.5 }, hkr: { Abs: 1 }, wsbd: { Chest: 1, Triceps: 1 }, ppp: { Chest: 1, Shoulders: 1 }, bfp: { Shoulders: 1 }, dbug: { Abs: 1 }
 };
-Object.assign(MUSCLE_MAP, { bext: { Back: 1, Glutes: 0.5, Hamstrings: 0.5 }, incdbv: { Chest: 1, Shoulders: 0.5, Triceps: 0.5 }, wdipv: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bo_pu: { Back: 1, Biceps: 0.5 }, bo_dip: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bo_chin: { Back: 1, Biceps: 1 }, bo_dipv: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bsq: { Quads: 1, Glutes: 0.5 }, tbdl: { Glutes: 1, Hamstrings: 1, Quads: 0.5, Back: 0.5 }, slcurl: { Hamstrings: 1 }, ckb: { Glutes: 1 }, dpu: { Chest: 1, Shoulders: 0.5, Triceps: 0.5 }, dia: { Triceps: 1, Chest: 0.5 }, cerot: { Shoulders: 1 }, puplus: { Chest: 0.5, Shoulders: 0.5 }, yraise: { Shoulders: 1, Back: 0.5 }, wchop: { Abs: 1 }, mbrot: { Abs: 0.5 }, cchop: { Abs: 0.5 }, iso_pu: { Back: 1, Biceps: 0.5 }, iso_dip: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, iso_chin: { Back: 1, Biceps: 0.5 }, iso_push: { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, hrpu: { Chest: 1, Triceps: 0.5 } });
+Object.assign(MUSCLE_MAP, { bext: { Back: 1, Glutes: 0.5, Hamstrings: 0.5 }, incdbv: { Chest: 1, Shoulders: 0.5, Triceps: 0.5 }, wdipv: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bo_pu: { Back: 1, Biceps: 0.5 }, bo_dip: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bo_chin: { Back: 1, Biceps: 1 }, bo_dipv: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, bsq: { Quads: 1, Glutes: 0.5 }, tbdl: { Glutes: 1, Hamstrings: 1, Quads: 0.5, Back: 0.5 }, slcurl: { Hamstrings: 1 }, ckb: { Glutes: 1 }, dpu: { Chest: 1, Shoulders: 0.5, Triceps: 0.5 }, dia: { Triceps: 1, Chest: 0.5 }, cerot: { Shoulders: 1 }, puplus: { Chest: 0.5, Shoulders: 0.5 }, yraise: { Shoulders: 1, Back: 0.5 }, wchop: { Abs: 1 }, mbrot: { Abs: 0.5 }, cchop: { Abs: 0.5 }, iso_pu: { Back: 1, Biceps: 0.5 }, iso_dip: { Chest: 1, Triceps: 1, Shoulders: 0.5 }, iso_chin: { Back: 1, Biceps: 0.5 }, iso_push: { Chest: 1, Triceps: 0.5, Shoulders: 0.5 }, tbar: { Back: 1, Biceps: 0.5 }, hrpu: { Chest: 1, Triceps: 0.5 } });
 function weekVolume(ws) {
   const we = addDays(ws, 6), v = Object.fromEntries(MUSCLES.map(m => [m, 0])); let cardio = 0;
   S.sessions.filter(x => x.date >= ws && x.date <= we).forEach(x => Object.entries(x.entries || {}).forEach(([id, sets]) => {
