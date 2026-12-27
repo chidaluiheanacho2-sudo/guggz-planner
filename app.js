@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.7.0";
+const VERSION = "4.7.1";
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -155,6 +155,16 @@ function foldSet3(ds) {
   return ds;
 }
 foldSet3(DEFAULT_DAYS);
+// v4.7.1: cable lateral raise and overhead triceps extension on Upper A, in the arm block after the curls. Safe to run twice.
+function addArms471(ds) {
+  const d = ds.find(x => x.id === "UA"); if (!d) return ds;
+  const at = id => d.ex.findIndex(e => e.id === id);
+  const put = (ex, afterIds) => { if (at(ex.id) >= 0) return; const a = afterIds.map(at).find(i => i >= 0); let i = a === undefined ? d.ex.findIndex(e => e.unit === "cardio") : a + 1; if (i < 0) i = d.ex.length; d.ex.splice(i, 0, clone(ex)); };
+  put(CLAT45, ["incurl"]); put(OHTRI45, ["clat", "incurl"]);
+  const c = d.ex[at("clat")]; if (c.name === CLAT45.name) c.name = "Cable lateral raise";
+  return ds;
+}
+addArms471(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -185,7 +195,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 15,
+    v: 16,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -219,6 +229,7 @@ if (S.v === 11) { ["UA", "LA", "UB", "LB"].forEach(id => { const i = S.program.d
 if (S.v === 12) { upgrade46(S.program.days); S.v = 13; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 13) { swapGrips461(S.program.days); S.v = 14; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 14) { foldSet3(S.program.days); S.v = 15; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 15) { addArms471(S.program.days); S.v = 16; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
