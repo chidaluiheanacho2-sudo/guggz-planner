@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.6.1";
+const VERSION = "4.7.0";
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -127,6 +127,34 @@ function swapGrips461(ds) {
   return ds;
 }
 swapGrips461(DEFAULT_DAYS);
+// v4.7: the static hold and the bodyweight burnout become set 3 of the lift they belong to ("of" = parent exercise id).
+// They keep their own ids, so old logs, bests and targets carry over.
+const SET3_47 = {
+  UA: { wpu: ["iso_pu", "bo_chin"], wdip: ["iso_dip", "bo_dip"] },
+  UB: { wchin: ["iso_chin", "bo_pu"], wdipv: ["iso_push", "bo_dipv"] }
+};
+const SET3_INFO47 = {
+  iso_pu: { tag: "Pull-up hold" }, iso_dip: { tag: "Dip hold" }, iso_chin: { tag: "Chin-up hold" }, iso_push: { tag: "Push-up hold" },
+  bo_pu: { tag: "Pull-up burnout", name: "Pull-up burnout (bodyweight)" }, bo_chin: { tag: "Chin-up burnout", name: "Chin-up burnout (bodyweight)" },
+  bo_dip: { tag: "Dip burnout", name: "Dip burnout (bodyweight)" }, bo_dipv: { tag: "Dip burnout", name: "Dip burnout (bodyweight)" }
+};
+const BURN_CUE47 = "Belt off, then clean bodyweight reps until your muscles give in: full range, no kipping. This is your endurance set, so the only target is beating last time's reps.";
+function foldSet3(ds) {
+  for (const [dayId, map] of Object.entries(SET3_47)) {
+    const d = ds.find(x => x.id === dayId); if (!d) continue;
+    for (const [parent, ids] of Object.entries(map)) {
+      if (!d.ex.some(e => e.id === parent)) continue;
+      const kids = ids.map(id => d.ex.find(e => e.id === id)).filter(Boolean); if (!kids.length) continue;
+      kids.forEach(k => { Object.assign(k, SET3_INFO47[k.id], { of: parent, sets: 1, rest: "90 s" }); delete k.ss; if (k.unit === "bw") k.cue = BURN_CUE47; });
+      d.ex = d.ex.filter(e => !kids.includes(e)); d.ex.splice(d.ex.findIndex(e => e.id === parent) + 1, 0, ...kids);
+    }
+    if (/static holds|after the holds/.test(d.note || "")) d.note = dayId === "UA"
+      ? "Calisthenics first: skills, then heavy belt work and the arm block. Two working sets per lift, to the last clean rep. On pull-ups and dips, set 3 is a heavy static hold, then a bodyweight burnout."
+      : "Same structure as Upper A with lighter loads, more reps and longer holds, which builds work capacity for football. On chin-ups and dips, set 3 is a static hold, then a bodyweight burnout.";
+  }
+  return ds;
+}
+foldSet3(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -157,7 +185,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 14,
+    v: 15,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -190,6 +218,7 @@ if (S.v === 10) { ["LA", "LB"].forEach(id => { const i = S.program.days.findInde
 if (S.v === 11) { ["UA", "LA", "UB", "LB"].forEach(id => { const i = S.program.days.findIndex(d => d.id === id), def = DEFAULT_DAYS.find(d => d.id === id); if (i >= 0 && def) S.program.days[i] = clone(def); delete S.drafts[id]; }); S.program.warmup = clone(DEFAULT_WARMUP); S.program.upperWarm = clone(DEFAULT_UPPER_WARM); S.v = 12; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 12) { upgrade46(S.program.days); S.v = 13; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 13) { swapGrips461(S.program.days); S.v = 14; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 14) { foldSet3(S.program.days); S.v = 15; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
@@ -197,6 +226,10 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { 
 const days = () => S.program.days;
 const dayById = id => days().find(d => d.id === id);
 function getEx(id) { for (const d of days()) { const e = d.ex.find(x => x.id === id); if (e) return { inc: 0, ...e, day: d.id }; } return null; }
+// "Set 3" parts live in the day's list but show inside their parent's card. If the parent was deleted they stand alone.
+const parentOf = (d, e) => e.of ? d.ex.find(x => x.id === e.of) || null : null;
+const topsOf = d => d.ex.filter(e => !parentOf(d, e));
+const kidsOf = (d, id) => d.ex.filter(e => e.of === id && parentOf(d, e));
 function exFor(id, sess) { return getEx(id) || (sess && sess.meta && sess.meta[id] ? { inc: 0, ...sess.meta[id], id } : { id, name: id, unit: "kg", inc: 0 }); }
 const lvl = (ex, k) => ex.skill?.[Math.max(0, Math.min(ex.skill.length - 1, Math.round(+k || 0)))] || "";
 const kgTxt = k => (+k || 0) === 0 ? "bodyweight" : fmt(k) + " kg";
@@ -286,6 +319,11 @@ function suggest(ex) {
     if (kg > 0 && top.every(x => (+x.reps || 0) < ex.lo)) { const d = Math.max(0, roundTo(kg * 0.9, 1.25)); return { kg: d, reps: fill(ex.lo), tone: "reset", msg: `<b>Drop to ${fmt(d)} kg.</b> You slipped before ${ex.lo} s at ${fmt(kg)} kg. Last time: ${was}.` }; }
     return { kg, reps: Array.from({ length: ex.sets }, (_, i) => Math.min(ex.hi, (+(top[i]?.reps) || ex.lo) + 1)), tone: "hold", msg: `<b>Stay at ${kgTxt(kg)}</b> and hold 1–2 s longer. Last time: ${was}.` };
   }
+  if (ex.unit === "bw" && ex.of) {
+    if (!h.length) return { kg: null, reps: fill(ex.lo), tone: "new", msg: `Go until you can't do another clean rep, then log the number.` };
+    const was = Math.max(...h[0].entries[ex.id].map(x => +x.reps || 0));
+    return { kg: null, reps: fill(was + 1), tone: "hold", msg: `<b>Beat ${was} reps.</b> That's what you got last time.` };
+  }
   if (ex.unit === "bw") {
     if (!h.length) return { kg: null, reps: fill(ex.lo), tone: "new", msg: `First session: aim for ${range} clean reps a set.` };
     const last = h[0].entries[ex.id];
@@ -356,12 +394,14 @@ function estMin(day) {
   if (!day) return 60;
   let m = day.prep ? 12 : 6;
   const workOf = e => e.unit === "skill" || e.unit === "hold" ? 0.5 : e.unit === "time" ? 0.3 : e.unit === "sled" ? 0.5 : 0.75;
-  for (let i = 0; i < day.ex.length; i++) {
-    const e = day.ex[i];
+  const list = topsOf(day);
+  const finMin = g => { const ks = g.map(x => kidsOf(day, x.id)); let t = 0; for (let k = 0; k < Math.max(...ks.map(x => x.length)); k++) { const st = ks.map(x => x[k]).filter(Boolean); t += Math.max(...st.map(x => +x.sets || 1)) * (restSecs(st[st.length - 1].rest) / 60 + st.reduce((a, x) => a + workOf(x), 0) + 0.3 * (st.length - 1)); } return t; };
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
     if (e.unit === "cardio") { if (!e.optional || S.sched.prefs.walkInPlan) m += +e.hi || 30; continue; }
-    if (e.ss) { const g = [e]; while (day.ex[i + 1] && day.ex[i + 1].ss === e.ss) g.push(day.ex[++i]);
-      const sets = Math.max(...g.map(x => +x.sets || 3)); m += sets * (restSecs(g[g.length - 1].rest) / 60 + g.reduce((a, x) => a + workOf(x), 0) + 0.3 * (g.length - 1)) + g.length; continue; }
-    m += (+e.sets || 3) * (restSecs(e.rest) / 60 + workOf(e)) + 1;
+    if (e.ss) { const g = [e]; while (list[i + 1] && list[i + 1].ss === e.ss) g.push(list[++i]);
+      const sets = Math.max(...g.map(x => +x.sets || 3)); m += sets * (restSecs(g[g.length - 1].rest) / 60 + g.reduce((a, x) => a + workOf(x), 0) + 0.3 * (g.length - 1)) + g.length + finMin(g); continue; }
+    m += (+e.sets || 3) * (restSecs(e.rest) / 60 + workOf(e)) + 1 + finMin([e]);
   }
   return Math.ceil(m / 5) * 5;
 }
@@ -742,8 +782,13 @@ function renderTrain() {
     <div class="lane-meta"><span>${doneSets} of ${totalSets} ${d.prep ? "drills and sets" : "sets"} done</span><span>Session ${doneWk + 1} of ${target} this week</span></div>
   </section>`;
   const plannedContacts = d.ex.reduce((a, e) => a + (+e.contacts ? (e.unit === "best" ? e.contacts * e.sets : e.contacts * e.sets * Math.round((e.lo + e.hi) / 2)) : 0), 0);
-  const grpOf = ex => ex.ss ? d.ex.filter(e => e.ss === ex.ss) : null;
-  const cardList = d.ex.map(ex0 => {
+  const tops = topsOf(d), grpOf = ex => ex.ss ? tops.filter(e => e.ss === ex.ss) : null;
+  const finRows = (ex, n) => kidsOf(d, ex.id).map((k0, ki, all) => {
+    const k = { inc: 0, ...k0 }, ks = suggest(k), kr = dr.ex[k.id] || Array.from({ length: baseCount(k, dr) }, () => ({})), hold = k.unit === "hold", no = n + (all.length > 1 ? "abcdef"[ki] : "");
+    return `<tr class="finh"><td colspan="4"><b>Set ${no}: ${esc(k.tag || k.name)}</b> <span class="eff fail">${hold ? "hold as long as you can" : "max reps"}</span><div class="small">${ks.msg}</div>${k.cue ? `<details><summary class="small muted">How to do it ▾</summary><p class="cue">${esc(k.cue)}</p></details>` : ""}</td></tr>` + kr.map((r, i) =>
+      `<tr class="${r.done ? "done" : ""}"><td>${no}</td><td>${hold ? `<input id="kg-${k.id}-${i}" type="number" inputmode="decimal" step="0.25" data-ex="${k.id}" data-i="${i}" data-f="kg" value="${esc(r.kg !== undefined ? r.kg : (ks.kg ?? ""))}" placeholder="kg" aria-label="Set ${no} added kg">` : `<span class="small muted">Bodyweight</span>`}</td><td><span class="unitin"><input id="rp-${k.id}-${i}" type="number" inputmode="numeric" min="0" step="1" data-ex="${k.id}" data-i="${i}" data-f="reps" value="${esc(r.reps ?? "")}" placeholder="${ks.reps[i] ?? k.lo}" aria-label="Set ${no} ${hold ? "seconds" : "reps"}"><i>${hold ? "sec" : "reps"}</i></span></td><td><button class="tick" data-act="tick" data-ex="${k.id}" data-i="${i}" aria-label="Mark set ${no} done">✓</button></td></tr>`).join("");
+  }).join("");
+  const cardList = tops.map(ex0 => {
     const ex = { inc: 0, ...ex0 }, s = suggest(ex), U = UNITS[ex.unit] || UNITS.kg, rows = dr.ex[ex.id] || Array.from({ length: baseCount(ex, dr) }, () => ({}));
     const body = rows.map((r, i) => {
       const val = r.kg !== undefined ? r.kg : (s.kg ?? "");
@@ -760,17 +805,17 @@ function renderTrain() {
       ${ex.works || ex.eff ? `<p class="works">${ex.works ? "(" + esc(ex.works) + ")" : ""}${ex.eff && EFF_TAGS[ex.eff] ? ` <span class="eff ${ex.eff}">${EFF_TAGS[ex.eff]}</span>` : ""}</p>` : ""}${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ""}
       ${ex.iso ? `<div class="iso"><span class="lbl">Hold</span><span>${esc(ex.iso)}</span></div>` : ""}
       <div class="target ${s.tone}"><span class="msg">${s.msg}</span>${s.kg && (ex.unit === "kg" || ex.unit === "hold") ? plates(s.kg) : ""}</div>
-      <table class="sets"><thead>${head}</thead><tbody>${body}</tbody></table>
+      <table class="sets"><thead>${head}</thead><tbody>${body}${finRows(ex, rows.length + 1)}</tbody></table>
       <div class="row"><button class="btn ghost sm" data-act="addset" data-ex="${ex.id}">+ Add set</button>${rows.length > 1 ? `<button class="btn ghost sm" data-act="rmset" data-ex="${ex.id}">− Remove last</button>` : ""}<button class="btn ghost sm" data-act="rest" data-ex="${ex.id}">Start rest timer</button></div>
     </section>`;
   });
   let cards = "";
-  for (let i = 0; i < d.ex.length; i++) {
-    const e = d.ex[i];
+  for (let i = 0; i < tops.length; i++) {
+    const e = tops[i];
     if (!e.ss) { cards += cardList[i]; continue; }
-    const start = i; while (d.ex[i + 1] && d.ex[i + 1].ss === e.ss) i++;
-    const g = d.ex.slice(start, i + 1), sets = Math.max(...g.map(x => +x.sets || 3));
-    cards += `<div class="ssg"><p class="ssh"><b>Superset ${esc(e.ss)}:</b> one set of ${g.map(x => esc(x.name)).join(", then one set of ")} back to back, then rest ${esc(g[g.length - 1].rest)}. ${sets > 1 ? `Repeat ${sets} times.` : `Do it once.`} Ticking a set jumps you to the next one.</p>${cardList.slice(start, i + 1).join("")}</div>`;
+    const start = i; while (tops[i + 1] && tops[i + 1].ss === e.ss) i++;
+    const g = tops.slice(start, i + 1), sets = Math.max(...g.map(x => +x.sets || 3));
+    cards += `<div class="ssg"><p class="ssh"><b>Superset ${esc(e.ss)}:</b> one set of ${g.map(x => esc(x.name)).join(", then one set of ")} back to back, then rest ${esc(g[g.length - 1].rest)}. ${sets > 1 ? `Repeat ${sets} times.` : `Do it once.`}${g.some(x => kidsOf(d, x.id).length) ? " Set 3 goes the same way: both holds, rest, then both burnouts." : ""} Ticking a set jumps you to the next one.</p>${cardList.slice(start, i + 1).join("")}</div>`;
   }
   let warmHTML = "";
   const warm0 = d.prep && S.program.warmup.length ? (() => { const dn = S.program.warmup.filter(w => dr.warm[w.id]).length; return `<section class="card accent"><div class="exhead"><h3>Pelvic-tilt prep</h3><span class="rx">${dn} of ${S.program.warmup.length} done, about 10 min</span></div>
@@ -1229,7 +1274,7 @@ function exEditForm(ex, dayId) {
       <div class="field ${u === "time" || u === "sled" ? "hidden" : ""}"><label class="lbl" for="eHi">${u === "skill" || u === "hold" ? "Max seconds" : "Max reps"}</label><input id="eHi" type="number" inputmode="numeric" value="${ex.hi}"></div>
       <div class="field ${["kg", "hold", "load", "cm", "sled", "cardio"].includes(u) ? "" : "hidden"}"><label class="lbl" for="eInc">Step up by</label><input id="eInc" type="number" inputmode="decimal" step="0.25" value="${ex.inc ?? ""}"></div>
       <div class="field"><label class="lbl" for="eRest">Rest</label><input id="eRest" type="text" value="${esc(ex.rest || "")}" placeholder="90 s or 2 min"></div>
-      <div class="field"><label class="lbl" for="eSS">Superset letter</label><input id="eSS" type="text" maxlength="2" value="${esc(ex.ss || "")}" placeholder="blank = none"></div>
+      <div class="field ${ex.of ? "hidden" : ""}"><label class="lbl" for="eSS">Superset letter</label><input id="eSS" type="text" maxlength="2" value="${esc(ex.ss || "")}" placeholder="blank = none"></div>
       <div class="field ${["cm", "best", "bw"].includes(u) ? "" : "hidden"}"><label class="lbl" for="eCon">Jump contacts per rep</label><input id="eCon" type="number" inputmode="numeric" value="${ex.contacts ?? ""}" placeholder="0 if not a jump"></div>
       <div class="field ${u === "time" || u === "sled" ? "" : "hidden"}"><label class="lbl" for="eMax">Build up to (runs)</label><input id="eMax" type="number" inputmode="numeric" value="${ex.maxSets ?? ex.sets}"></div>
       <div class="field ${u === "time" ? "" : "hidden"}"><label class="lbl" for="eSpeed">Counts as speed test</label><select id="eSpeed"><option value="">None</option>${SPEED_TESTS.map(t => `<option value="${t.id}" ${ex.speed === t.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>
@@ -1256,8 +1301,8 @@ function renderRoutine() {
       <div class="row"><button class="btn primary" data-act="saveDay" data-day="${d.id}">Save</button><button class="btn ghost" data-act="cancelDay">Cancel</button>
       ${ds.length > 1 ? (ui.confirm === "delDay" ? `<span class="confirm">Delete ${esc(d.name)}? <button class="btn danger sm" data-act="delDay" data-day="${d.id}">Delete</button><button class="btn ghost sm" data-act="noconfirm">Keep</button></span>` : `<button class="btn ghost" style="color:var(--bad)" data-act="ask" data-c="delDay">Delete workout</button>`) : ""}</div></div>`
       : `<div class="exhead"><h3>${esc(d.name)}${d.focus ? `<span class="focus">${esc(d.focus)}</span>` : ""}</h3><span class="row" style="gap:4px"><button class="btn ghost sm" data-act="mvDay" data-day="${d.id}" data-v="-1" ${di === 0 ? "disabled" : ""} aria-label="Move earlier">↑</button><button class="btn ghost sm" data-act="mvDay" data-day="${d.id}" data-v="1" ${di === ds.length - 1 ? "disabled" : ""} aria-label="Move later">↓</button><button class="btn sm" data-act="editDay" data-day="${d.id}">Edit</button></span></div>${d.prep ? `<p class="muted small">Starts with pelvic-tilt prep</p>` : ""}`;
-    const exs = d.ex.map((e, i) => ui.editEx === e.id ? exEditForm({ inc: 0, ...e }, d.id) : `<div class="exrow"><div><div>${esc(e.name)}</div><div class="rx">${UNITS[e.unit]?.label || e.unit} · ${e.unit === "time" || e.unit === "sled" ? e.sets + (e.maxSets > e.sets ? "–" + e.maxSets : "") + " runs" : `${e.sets} × ${e.lo === e.hi ? e.lo : e.lo + "–" + e.hi}${e.unit === "skill" || e.unit === "hold" ? " s" : ""}`} · ${esc(e.rest || "")}</div></div>
-      <span class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="-1" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="1" ${i === d.ex.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button><button class="btn sm" data-act="editEx" data-id="${e.id}">Edit</button></span></div>`).join("");
+    const exs = d.ex.map((e, i) => { const par = parentOf(d, e), sib = par ? kidsOf(d, par.id) : topsOf(d), si = sib.indexOf(e); return ui.editEx === e.id ? exEditForm({ inc: 0, ...e }, d.id) : `<div class="exrow ${par ? "sub" : ""}"><div><div>${esc(e.name)}</div><div class="rx">${par ? `Set 3 of ${esc(par.name)} · ` : ""}${UNITS[e.unit]?.label || e.unit} · ${e.unit === "time" || e.unit === "sled" ? e.sets + (e.maxSets > e.sets ? "–" + e.maxSets : "") + " runs" : `${e.sets} × ${e.lo === e.hi ? e.lo : e.lo + "–" + e.hi}${e.unit === "skill" || e.unit === "hold" ? " s" : ""}`} · ${esc(e.rest || "")}</div></div>
+      <span class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="-1" ${si === 0 ? "disabled" : ""} aria-label="Move up">↑</button><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="1" ${si === sib.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button><button class="btn sm" data-act="editEx" data-id="${e.id}">Edit</button></span></div>`; }).join("");
     return `<section class="card">${head}<div>${exs}</div><div><button class="btn sm" data-act="addEx" data-day="${d.id}">+ Add exercise</button></div></section>`;
   }).join("");
   const W = S.program.warmup;
@@ -1421,10 +1466,17 @@ document.addEventListener("click", async e => {
       if (rpEl) rows[i].reps = rpEl.value || (done ? rpEl.placeholder : "");
       if (done && ex.unit === "best" && !(parseFloat(kgV) > 0)) { rows[i].done = false; putDraft(ui.day, dr); render(); toast("Enter the distance first."); return; }
       putDraft(ui.day, dr); const y = window.scrollY; render(); window.scrollTo(0, y);
-      const dEx = dayById(ui.day)?.ex || [], me = dEx.find(e => e.id === ex.id) || ex, grp = me.ss ? dEx.filter(e => e.ss === me.ss) : null, gi = grp ? grp.findIndex(e => e.id === me.id) : -1;
-      if (done && grp && gi < grp.length - 1) { const nx = grp[gi + 1]; stopTimer(); toast(`Now: ${nx.name}, set ${i + 1}`); document.querySelector(`[data-act="tick"][data-ex="${nx.id}"][data-i="${i}"]`)?.closest("tr")?.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" }); return; }
-      if (done && grp) { startTimer(restSecs(me.rest), `Superset ${me.ss} · round ${i + 2 <= rows.length ? i + 2 : "done"}`); const back = document.querySelector(`[data-act="tick"][data-ex="${grp[0].id}"][data-i="${i + 1}"]`); if (back) setTimeout(() => back.closest("tr")?.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" }), 400); return; }
-      if (done && ex.unit !== "cardio") startTimer(restSecs(ex.rest), `${ex.name} · set ${i + 2 <= rows.length ? i + 2 : "done"}`);
+      if (!done || ex.unit === "cardio") return;
+      const day = dayById(ui.day), self = day.ex.find(e => e.id === ex.id) || ex, top = parentOf(day, self) || self, grp = top.ss ? topsOf(day).filter(e => e.ss === top.ss) : [top];
+      const cnt = e => (dr.ex[e.id] || []).length || baseCount({ inc: 0, ...e }, dr);
+      const seq = t => [t, ...kidsOf(day, t.id)].flatMap(e => Array.from({ length: cnt(e) }, (_, n) => ({ e, i: n })));
+      const nameOf = (t, r) => { const x = seq(t)[r]; return x.e.of ? `${x.e.tag || x.e.name}` : `${x.e.name}, set ${x.i + 1}`; };
+      const r = seq(top).findIndex(x => x.e.id === ex.id && x.i === i), go = (x, ms) => { const el = document.querySelector(`[data-act="tick"][data-ex="${x.e.id}"][data-i="${x.i}"]`)?.closest("tr"); if (el) setTimeout(() => el.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" }), ms); };
+      const mate = grp.slice(grp.indexOf(top) + 1).find(t => seq(t)[r]);
+      if (mate) { stopTimer(); toast(`Now: ${nameOf(mate, r)}`); go(seq(mate)[r], 0); return; }
+      const back = grp.find(t => seq(t)[r + 1]), what = back ? nameOf(back, r + 1) : "done";
+      startTimer(restSecs(self.rest), top.ss ? `Superset ${top.ss} · ${what}` : back ? what : `${self.name} · done`);
+      if (back && top.ss) go(seq(back)[r + 1], 400);
       return;
     }
     case "addset": { const dr = getDraft(ui.day), rows = draftRows(dr, D.ex); const prev = rows[rows.length - 1] || {}; const kgV = val(`kg-${D.ex}-${rows.length - 1}`); rows.push({ kg: prev.kg ?? kgV ?? "" }); putDraft(ui.day, dr); const y = window.scrollY; render(); window.scrollTo(0, y); return; }
@@ -1535,8 +1587,10 @@ document.addEventListener("click", async e => {
     case "editEx": ui.editEx = D.id; ui.editDay = null; ui.confirm = null; render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return;
     case "cancelEx": { const d = days().find(x => x.ex.some(y => y.id === ui.editEx)); const ex = d?.ex.find(y => y.id === ui.editEx); if (ex && ex._new) d.ex = d.ex.filter(y => y.id !== ex.id); ui.editEx = null; ui.confirm = null; save(); render(); return; }
     case "saveEx": { const d = findDay(D.day), i = d.ex.findIndex(x => x.id === D.id); const o = readExForm(d.ex[i]); delete o._new; delete o.day; d.ex[i] = o; ui.editEx = null; ui.confirm = null; save(); render(); toast("Exercise saved"); return; }
-    case "delEx": { const d = findDay(D.day); d.ex = d.ex.filter(x => x.id !== D.id); ui.editEx = null; ui.confirm = null; save(); render(); toast("Exercise deleted"); return; }
-    case "mvEx": { const d = findDay(D.day), i = d.ex.findIndex(x => x.id === D.id), j = i + +D.v; if (j < 0 || j >= d.ex.length) return; [d.ex[i], d.ex[j]] = [d.ex[j], d.ex[i]]; save(); render(); return; }
+    case "delEx": { const d = findDay(D.day); const gone = [D.id, ...kidsOf(d, D.id).map(k => k.id)]; d.ex = d.ex.filter(x => !gone.includes(x.id)); ui.editEx = null; ui.confirm = null; save(); render(); toast("Exercise deleted"); return; }
+    case "mvEx": { const d = findDay(D.day), e = d.ex.find(x => x.id === D.id), par = parentOf(d, e), sib = par ? kidsOf(d, par.id) : topsOf(d), i = sib.indexOf(e), j = i + +D.v; if (j < 0 || j >= sib.length) return;
+      const kids = new Map(topsOf(d).map(t => [t.id, kidsOf(d, t.id)])); let tops = topsOf(d); [sib[i], sib[j]] = [sib[j], sib[i]]; if (par) kids.set(par.id, sib); else tops = sib;
+      d.ex = tops.flatMap(t => [t, ...kids.get(t.id)]); save(); render(); return; }
     case "addEx": { const d = findDay(D.day), id = uid("x"); d.ex.push({ id, name: "New exercise", unit: "kg", sets: 3, lo: 6, hi: 10, inc: 2.5, rest: "2 min", cue: "", _new: true }); ui.editEx = id; save(); render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     case "resetProg": S.program = { warmup: clone(DEFAULT_WARMUP), days: clone(DEFAULT_DAYS) }; ui.confirm = null; save(); invalidatePlan(); render(); toast("Routine reset"); return;
     case "editWarm": ui.editWarm = D.id; render(); return;
