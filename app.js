@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.7.4"; // keep in step with CACHE in sw.js and ?v= in index.html
+const VERSION = "4.7.5"; // keep in step with CACHE in sw.js and ?v= in index.html
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -188,6 +188,37 @@ function rowCurl474(ds) {
   ub.ex.splice(i, 0, curl); return ds;
 }
 rowCurl474(DEFAULT_DAYS);
+// v4.7.5: Upper B uses Upper A's incline press, chest-supported row and incline curl. Each shares one id across both days, so the logs are shared too.
+// st = saved state: logs kept under another id (Upper B's old press, or an exercise added by hand) are moved onto the shared id. Safe to run twice.
+function relink475(ds, st, to, isSame) {
+  const sessions = st?.sessions || [], ids = new Set();
+  ds.forEach(d => d.ex.forEach(e => { if (e.id !== to && !e.of && isSame(e.name || "", e.id)) ids.add(e.id); }));
+  sessions.forEach(s => Object.entries(s.meta || {}).forEach(([id, m]) => { if (id !== to && s.entries?.[id] && isSame(m?.name || "", id)) ids.add(id); }));
+  ids.forEach(id => {
+    sessions.forEach(s => { if (!s.entries?.[id]) return;
+      s.entries[to] = (s.entries[to] || []).concat(s.entries[id]); delete s.entries[id];
+      if (s.meta?.[id]) { s.meta[to] = s.meta[to] || s.meta[id]; delete s.meta[id]; } });
+    Object.values(st?.drafts || {}).forEach(dr => { if (!dr?.ex?.[id]) return; const typed = r => (r || []).some(x => x.done || x.kg !== undefined || x.reps !== undefined); if (!typed(dr.ex[to])) dr.ex[to] = dr.ex[id]; delete dr.ex[id]; });
+    ds.forEach(d => { const e = d.ex.find(x => x.id === id); if (!e) return; d.ex = d.ex.filter(x => x.id !== to); e.id = to; if (e.unit === "kg") e.unit = "load"; });
+  });
+  return ids.size;
+}
+function shareUpper475(ds, st) {
+  const loaded = n => !/barbell|smith|machine|cable|hammer|preacher|leg|hamstring|nordic/i.test(n);
+  relink475(ds, st, "incdb", (n, id) => id === "incdbv" || (/incline/i.test(n) && /press/i.test(n) && loaded(n)));
+  relink475(ds, st, "incurl", n => /incline/i.test(n) && /curl/i.test(n) && loaded(n));
+  if (st && !(st.sessions || []).some(s => s.entries?.incurl?.length)) relink475(ds, st, "incurl", n => /curl/i.test(n) && /bicep|dumbbell|\bdb\b/i.test(n) && loaded(n));
+  const ua = ds.find(d => d.id === "UA"), ub = ds.find(d => d.id === "UB"); if (!ua || !ub) return ds;
+  const from = (id, spare) => clone(ua.ex.find(e => e.id === id) || spare), at = id => ub.ex.findIndex(e => e.id === id);
+  const press = from("incdb", { ...old45("incdb"), eff: "fail", sets: 2, rest: "2 min" }), row = from("tbar", { ...ROW472, ...CSROW474 }), curl = from("incurl", INCURL45);
+  let i = at("incdb"); if (i < 0) { i = at("pike") + 1 || ub.ex.length; ub.ex.splice(i, 0, press); } else ub.ex[i] = press;
+  if (at("tbar") < 0) ub.ex.splice(i + 1, 0, row);
+  const pair = ["B", "D", "F", "G"].find(l => !ub.ex.some(e => e.ss === l && e.id !== "incdb" && e.id !== "tbar")); if (pair) { press.ss = pair; ub.ex[at("tbar")].ss = pair; }
+  i = at("incurl"); if (i >= 0) { const ss = ub.ex[i].ss; ub.ex[i] = curl; if (ss) curl.ss = ss; else delete curl.ss; }
+  [ua, ub].forEach(d => d.ex.forEach(e => { if (["incdb", "tbar", "incurl"].includes(e.id)) e.hist = "upper"; })); // targets follow the last upper session
+  return ds;
+}
+shareUpper475(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -218,7 +249,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 18,
+    v: 19,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -255,6 +286,7 @@ if (S.v === 14) { foldSet3(S.program.days); S.v = 15; try { localStorage.setItem
 if (S.v === 15) { addArms471(S.program.days); S.v = 16; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 16) { addRow472(S.program.days); S.v = 17; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 17) { rowCurl474(S.program.days); S.v = 18; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 18) { shareUpper475(S.program.days, S); S.v = 19; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
@@ -276,6 +308,8 @@ const ui = { foodSeg: "log", tab: "train", day: null, picked: false, date: today
 /* ---------- training logic ---------- */
 function sortSessions() { S.sessions.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0)); }
 function histFor(exId) { return S.sessions.filter(s => s.entries && s.entries[exId] && s.entries[exId].length); }
+// Exercises marked hist "upper" take their target from the last upper session, even if a lower day logged them since.
+function lastFor(ex) { const h = histFor(ex.id); if (ex.hist !== "upper") return h; const u = h.filter(s => dayById(s.day)?.kind === "upper"); return u.length ? u : h; }
 function topKg(sets) { return Math.max(...sets.map(s => +s.kg || 0)); }
 function e1rm(kg, reps, bw) { const load = (bw ? +bw : 0) + (+kg || 0); return load * (1 + (+reps || 0) / 30); }
 const lowerBetter = ex => ex.unit === "time";
@@ -306,7 +340,7 @@ function setText(ex, x) {
 }
 function bestOf(ex, sets) { const v = sets.map(x => metric(ex, x, S.settings.bw)).filter(v => !lowerBetter(ex) || v > 0); if (!v.length) return null; return lowerBetter(ex) ? Math.min(...v) : Math.max(...v); }
 function suggest(ex) {
-  const h = histFor(ex.id).filter(x => !x.deload), U = UNITS[ex.unit] || UNITS.kg, fill = n => Array(ex.sets).fill(n);
+  const h = lastFor(ex).filter(x => !x.deload), U = UNITS[ex.unit] || UNITS.kg, fill = n => Array(ex.sets).fill(n);
   const range = ex.lo === ex.hi ? `${ex.lo}` : `${ex.lo}–${ex.hi}`;
   if (ex.unit === "time") {
     const times = h.flatMap(s => s.entries[ex.id].map(x => +x.kg || 0)).filter(t => t > 0);
@@ -383,6 +417,7 @@ function suggest(ex) {
   const reps = Array.from({ length: ex.sets }, (_, i) => Math.min(ex.hi, (+(last[i]?.reps) || ex.lo) + 1));
   return { kg, reps, tone: "hold", msg: `<b>Stay at ${ex.unit === "kg" && kg === 0 ? "bodyweight" : fmt(kg) + U.sfx}</b> and add a rep where you can. Last time: ${last.map(s => s.reps).join(" / ")}.` };
 }
+function lastLine(ex) { if (ex.hist !== "upper") return ""; const s = lastFor(ex)[0]; return s ? `<br><span class="muted">${esc(dayById(s.day)?.name || "Last session")}, ${niceDate(s.date)}: ${s.entries[ex.id].map(x => esc(setText(ex, x))).join(", ")}</span>` : ""; }
 function plates(kg) {
   kg = +kg; if (!(kg > 0)) return "";
   const P = [[25, "p25"], [20, "p20"], [15, "p15"], [10, "p10"], [5, "p5"], [2.5, "p2"], [1.25, "p1"]]; let r = kg, out = [];
@@ -840,7 +875,7 @@ function renderTrain() {
       <div class="exhead"><h3>${grp ? `<span class="ssb">${esc(ex.ss)}${gi + 1}</span>` : ""}${exIcon(ex)}${ex.unit === "cardio" ? `<span class="sk cardio">${ex.optional ? "Optional" : "Cardio"}</span>` : ex.unit === "skill" ? '<span class="sk">Skill</span>' : ex.unit === "hold" ? '<span class="sk">Static</span>' : ex.unit === "time" ? '<span class="sk sprint">Sprint</span>' : ex.unit === "sled" ? '<span class="sk sled">Sled</span>' : ""}${esc(ex.name)}</h3><span class="rx">${range}${ex.unit === "cardio" ? "" : grp ? (gLast ? `, rest ${esc(ex.rest)} after the pair` : `, then straight into ${esc(grp[gi + 1].name)}`) : `, rest ${esc(ex.rest)}`}</span></div>
       ${ex.works || ex.eff ? `<p class="works">${ex.works ? "(" + esc(ex.works) + ")" : ""}${ex.eff && EFF_TAGS[ex.eff] ? ` <span class="eff ${ex.eff}">${EFF_TAGS[ex.eff]}</span>` : ""}</p>` : ""}${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ""}
       ${ex.iso ? `<div class="iso"><span class="lbl">Hold</span><span>${esc(ex.iso)}</span></div>` : ""}
-      <div class="target ${s.tone}"><span class="msg">${s.msg}</span>${s.kg && (ex.unit === "kg" || ex.unit === "hold") ? plates(s.kg) : ""}</div>
+      <div class="target ${s.tone}"><span class="msg">${s.msg}${lastLine(ex)}</span>${s.kg && (ex.unit === "kg" || ex.unit === "hold") ? plates(s.kg) : ""}</div>
       <table class="sets"><thead>${head}</thead><tbody>${body}${finRows(ex, rows.length + 1)}</tbody></table>
       <div class="row"><button class="btn ghost sm" data-act="addset" data-ex="${ex.id}">+ Add set</button>${rows.length > 1 ? `<button class="btn ghost sm" data-act="rmset" data-ex="${ex.id}">− Remove last</button>` : ""}<button class="btn ghost sm" data-act="rest" data-ex="${ex.id}">Start rest timer</button></div>
     </section>`;
@@ -1337,8 +1372,8 @@ function renderRoutine() {
       <div class="row"><button class="btn primary" data-act="saveDay" data-day="${d.id}">Save</button><button class="btn ghost" data-act="cancelDay">Cancel</button>
       ${ds.length > 1 ? (ui.confirm === "delDay" ? `<span class="confirm">Delete ${esc(d.name)}? <button class="btn danger sm" data-act="delDay" data-day="${d.id}">Delete</button><button class="btn ghost sm" data-act="noconfirm">Keep</button></span>` : `<button class="btn ghost" style="color:var(--bad)" data-act="ask" data-c="delDay">Delete workout</button>`) : ""}</div></div>`
       : `<div class="exhead"><h3>${esc(d.name)}${d.focus ? `<span class="focus">${esc(d.focus)}</span>` : ""}</h3><span class="row" style="gap:4px"><button class="btn ghost sm" data-act="mvDay" data-day="${d.id}" data-v="-1" ${di === 0 ? "disabled" : ""} aria-label="Move earlier">↑</button><button class="btn ghost sm" data-act="mvDay" data-day="${d.id}" data-v="1" ${di === ds.length - 1 ? "disabled" : ""} aria-label="Move later">↓</button><button class="btn sm" data-act="editDay" data-day="${d.id}">Edit</button></span></div>${d.prep ? `<p class="muted small">Starts with pelvic-tilt prep</p>` : ""}`;
-    const exs = d.ex.map((e, i) => { const par = parentOf(d, e), sib = par ? kidsOf(d, par.id) : topsOf(d), si = sib.indexOf(e); return ui.editEx === e.id ? exEditForm({ inc: 0, ...e }, d.id) : `<div class="exrow ${par ? "sub" : ""}"><div><div>${esc(e.name)}</div><div class="rx">${par ? `Set 3 of ${esc(par.name)} · ` : ""}${UNITS[e.unit]?.label || e.unit} · ${e.unit === "time" || e.unit === "sled" ? e.sets + (e.maxSets > e.sets ? "–" + e.maxSets : "") + " runs" : `${e.sets} × ${e.lo === e.hi ? e.lo : e.lo + "–" + e.hi}${e.unit === "skill" || e.unit === "hold" ? " s" : ""}`} · ${esc(e.rest || "")}</div></div>
-      <span class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="-1" ${si === 0 ? "disabled" : ""} aria-label="Move up">↑</button><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="1" ${si === sib.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button><button class="btn sm" data-act="editEx" data-id="${e.id}">Edit</button></span></div>`; }).join("");
+    const exs = d.ex.map((e, i) => { const par = parentOf(d, e), sib = par ? kidsOf(d, par.id) : topsOf(d), si = sib.indexOf(e); return ui.editEx === e.id && ui.editExDay === d.id ? exEditForm({ inc: 0, ...e }, d.id) : `<div class="exrow ${par ? "sub" : ""}"><div><div>${esc(e.name)}</div><div class="rx">${par ? `Set 3 of ${esc(par.name)} · ` : ""}${UNITS[e.unit]?.label || e.unit} · ${e.unit === "time" || e.unit === "sled" ? e.sets + (e.maxSets > e.sets ? "–" + e.maxSets : "") + " runs" : `${e.sets} × ${e.lo === e.hi ? e.lo : e.lo + "–" + e.hi}${e.unit === "skill" || e.unit === "hold" ? " s" : ""}`} · ${esc(e.rest || "")}</div></div>
+      <span class="row" style="gap:2px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="-1" ${si === 0 ? "disabled" : ""} aria-label="Move up">↑</button><button class="btn ghost sm" data-act="mvEx" data-day="${d.id}" data-id="${e.id}" data-v="1" ${si === sib.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button><button class="btn sm" data-act="editEx" data-day="${d.id}" data-id="${e.id}">Edit</button></span></div>`; }).join("");
     return `<section class="card">${head}<div>${exs}</div><div><button class="btn sm" data-act="addEx" data-day="${d.id}">+ Add exercise</button></div></section>`;
   }).join("");
   const W = S.program.warmup;
@@ -1430,7 +1465,7 @@ document.addEventListener("change", async e => {
   else if (t.id === "icsTarget") { ui.icsTarget = t.value; }
   else if (t.id === "setSound") { S.settings.sound = t.checked; save(); }
   else if (t.id === "eUnit") { // re-render form with new type, keeping typed values
-    const d = days().find(x => x.ex.some(y => y.id === ui.editEx)); const ex = d.ex.find(y => y.id === ui.editEx); const draft = readExForm(ex); draft.unit = t.value; if (t.value === "skill" && !draft.skill?.length) draft.skill = ["Level 1", "Level 2", "Level 3"];
+    const d = dayById(ui.editExDay); const ex = d.ex.find(y => y.id === ui.editEx); const draft = readExForm(ex); draft.unit = t.value; if (t.value === "skill" && !draft.skill?.length) draft.skill = ["Level 1", "Level 2", "Level 3"];
     ui.exDraft = draft; const box = document.getElementById("exEdit"); box.outerHTML = exEditForm(draft, d.id); }
   else if (t.id && t.id.startsWith("p") && ["pTarget", "pWhen", "pEarliest", "pLatest", "pUpper", "pLower", "pBuffer", "pBufUni", "pAuto", "pWalk"].includes(t.id)) {
     const P = S.sched.prefs; P.target = +val("pTarget"); P.when = val("pWhen"); P.earliest = val("pEarliest") || "07:00"; P.latest = val("pLatest") || "21:30";
@@ -1620,14 +1655,14 @@ document.addEventListener("click", async e => {
     case "delDay": S.program.days = days().filter(d => d.id !== D.day); ui.editDay = null; ui.confirm = null; save(); invalidatePlan(); render(); toast("Workout deleted"); return;
     case "mvDay": { const ds = days(), i = ds.findIndex(d => d.id === D.day), j = i + +D.v; if (j < 0 || j >= ds.length) return; [ds[i], ds[j]] = [ds[j], ds[i]]; save(); invalidatePlan(); render(); return; }
     case "addDay": { const id = uid("d"); S.program.days.push({ id, name: "New workout", focus: "", kind: "other", prep: false, note: "", ex: [] }); ui.editDay = id; save(); invalidatePlan(); render(); return; }
-    case "editEx": ui.editEx = D.id; ui.editDay = null; ui.confirm = null; render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return;
-    case "cancelEx": { const d = days().find(x => x.ex.some(y => y.id === ui.editEx)); const ex = d?.ex.find(y => y.id === ui.editEx); if (ex && ex._new) d.ex = d.ex.filter(y => y.id !== ex.id); ui.editEx = null; ui.confirm = null; save(); render(); return; }
+    case "editEx": ui.editEx = D.id; ui.editExDay = D.day; ui.editDay = null; ui.confirm = null; render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return;
+    case "cancelEx": { const d = dayById(ui.editExDay); const ex = d?.ex.find(y => y.id === ui.editEx); if (ex && ex._new) d.ex = d.ex.filter(y => y.id !== ex.id); ui.editEx = null; ui.confirm = null; save(); render(); return; }
     case "saveEx": { const d = findDay(D.day), i = d.ex.findIndex(x => x.id === D.id); const o = readExForm(d.ex[i]); delete o._new; delete o.day; d.ex[i] = o; ui.editEx = null; ui.confirm = null; save(); render(); toast("Exercise saved"); return; }
     case "delEx": { const d = findDay(D.day); const gone = [D.id, ...kidsOf(d, D.id).map(k => k.id)]; d.ex = d.ex.filter(x => !gone.includes(x.id)); ui.editEx = null; ui.confirm = null; save(); render(); toast("Exercise deleted"); return; }
     case "mvEx": { const d = findDay(D.day), e = d.ex.find(x => x.id === D.id), par = parentOf(d, e), sib = par ? kidsOf(d, par.id) : topsOf(d), i = sib.indexOf(e), j = i + +D.v; if (j < 0 || j >= sib.length) return;
       const kids = new Map(topsOf(d).map(t => [t.id, kidsOf(d, t.id)])); let tops = topsOf(d); [sib[i], sib[j]] = [sib[j], sib[i]]; if (par) kids.set(par.id, sib); else tops = sib;
       d.ex = tops.flatMap(t => [t, ...kids.get(t.id)]); save(); render(); return; }
-    case "addEx": { const d = findDay(D.day), id = uid("x"); d.ex.push({ id, name: "New exercise", unit: "kg", sets: 3, lo: 6, hi: 10, inc: 2.5, rest: "2 min", cue: "", _new: true }); ui.editEx = id; save(); render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    case "addEx": { const d = findDay(D.day), id = uid("x"); d.ex.push({ id, name: "New exercise", unit: "kg", sets: 3, lo: 6, hi: 10, inc: 2.5, rest: "2 min", cue: "", _new: true }); ui.editEx = id; ui.editExDay = d.id; save(); render(); document.getElementById("exEdit")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     case "resetProg": S.program = { warmup: clone(DEFAULT_WARMUP), days: clone(DEFAULT_DAYS) }; ui.confirm = null; save(); invalidatePlan(); render(); toast("Routine reset"); return;
     case "editWarm": ui.editWarm = D.id; render(); return;
     case "cancelWarm": { const w = S.program.warmup.find(x => x.id === ui.editWarm); if (w && w._new) S.program.warmup = S.program.warmup.filter(x => x !== w); ui.editWarm = null; save(); render(); return; }
