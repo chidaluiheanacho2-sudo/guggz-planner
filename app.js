@@ -1,6 +1,6 @@
 "use strict";
 /* Guggz's Planner — offline training app. All data stays on this device (localStorage + IndexedDB for photos). */
-const VERSION = "4.7.3"; // keep in step with CACHE in sw.js and ?v= in index.html
+const VERSION = "4.7.4"; // keep in step with CACHE in sw.js and ?v= in index.html
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -175,6 +175,19 @@ function addRow472(ds) {
   d.ex.splice(i, 0, row); return ds;
 }
 addRow472(DEFAULT_DAYS);
+// v4.7.4: the T-bar row becomes a chest-supported row (same id, so its logs, bests and targets carry over),
+// and Upper A's incline curl is added to Upper B (same id, so both days share one log). Safe to run twice.
+const CSROW474 = { name: "Chest-supported row", cue: "Chest stays on the pad the whole set, so your lower back can rest. Let your shoulder blades stretch forward at the bottom, then drive your elbows back at about 45° and squeeze at the top. End the set when your chest lifts off the pad. Your T-bar numbers carry on here: if the machine feels heavier or lighter, change the weight and the app follows. Log it the same way every time." };
+function rowCurl474(ds) {
+  ds.forEach(d => d.ex.forEach(e => { if (e.id !== "tbar" && !/^t[- ]?bar row/i.test(e.name || "")) return; e.name = CSROW474.name; if (!e.cue || e.cue === ROW472.cue) e.cue = CSROW474.cue; }));
+  const ub = ds.find(x => x.id === "UB"); if (!ub || ub.ex.some(e => e.id === "incurl")) return ds;
+  const mine = ds.find(x => x.id === "UA")?.ex.find(e => e.id === "incurl"), curl = clone(mine || INCURL45);
+  const at = id => ub.ex.findIndex(e => e.id === id), near = ub.ex[at("clat")] || ub.ex[at("hammer")]; // after the lateral raise, so the two curls aren't back to back
+  if (near?.ss) curl.ss = near.ss; else delete curl.ss;
+  let i = near ? ub.ex.indexOf(near) + 1 : ub.ex.findIndex(e => e.unit === "cardio"); if (i < 0) i = ub.ex.length;
+  ub.ex.splice(i, 0, curl); return ds;
+}
+rowCurl474(DEFAULT_DAYS);
 DEFAULT_DAYS.forEach(d => {
   const plan = SUPERSETS[d.id];
   if (plan) { const pool = d.ex.concat(d.id === "UA" ? [OHTRI] : d.id === "LB" ? [HLR] : []); d.ex = plan.map(([id, ss, rest]) => { const e = { ...pool.find(x => x.id === id) }; if (ss) { e.ss = ss; e.rest = rest; } return e; }); }
@@ -205,7 +218,7 @@ const SPEED_TESTS = [
 const KEY = "bbl_app_v1";
 function blank() {
   return {
-    v: 17,
+    v: 18,
     program: { warmup: clone(DEFAULT_WARMUP), upperWarm: clone(DEFAULT_UPPER_WARM), days: clone(DEFAULT_DAYS) },
     sessions: [], speed: [], body: [],
     food: { targets: { kcal: 2200, protein: 160 }, days: {}, recent: [], shop: {}, beef: true },
@@ -241,6 +254,7 @@ if (S.v === 13) { swapGrips461(S.program.days); S.v = 14; try { localStorage.set
 if (S.v === 14) { foldSet3(S.program.days); S.v = 15; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 15) { addArms471(S.program.days); S.v = 16; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (S.v === 16) { addRow472(S.program.days); S.v = 17; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
+if (S.v === 17) { rowCurl474(S.program.days); S.v = 18; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 if (+S.sched.prefs.buffer === 45 && !S.sched.prefs.bufSet) { S.sched.prefs.buffer = 20; S.sched.prefs.bufSet = true; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast("Couldn't save. Your phone may be low on storage."); } }
 
@@ -1343,7 +1357,7 @@ function renderRoutine() {
     <li><b>Sprints:</b> full recovery (about 1 min per 10 m sprinted). When you hold your speed across every rep, the app adds a rep, up to the limit. Times you beat are your overload.</li>
     <li><b>Sled:</b> start around 40% of bodyweight and add 5 kg when you finish every run, up to about 80% of bodyweight. Then the app adds runs instead.</li>
     <li><b>Back-off sets:</b> after your two heavy pull-up, chin-up and dip sets, take the belt off and do one bodyweight set to the last clean rep. The heavy sets build strength; the back-off set builds endurance in about 2 extra minutes. Beat your reps each week.</li>
-    <li><b>Arms and shoulders, a little and often:</b> two sets of one or two arm or shoulder exercises finish every session instead of a separate arm day. Biceps get incline curls twice a week plus hammer curls and all the chin-ups; side delts get lateral raises three times; front delts get pike push-ups twice on top of the pressing.</li>
+    <li><b>Arms and shoulders, a little and often:</b> two sets of one or two arm or shoulder exercises finish every session instead of a separate arm day. Biceps get incline curls three times a week plus hammer curls and all the chin-ups; side delts get lateral raises three times; front delts get pike push-ups twice on top of the pressing.</li>
     <li><b>Endurance day:</b> optional push-up session on a rest day with 45 s rests. It doesn't count toward your weekly target or change what's next.</li>
     <li><b>Stalled for three sessions?</b> The Train tab suggests a reset to about 90%.</li>
     <li><b>Deload every 6–8 weeks:</b> half the sets for a week, same loads, fewer jumps and sprints.</li>
